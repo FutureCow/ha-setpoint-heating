@@ -15,6 +15,25 @@ substitutions:
 esphome:
   name: ${device_name}
   friendly_name: ${friendly_name}
+  # Zet het laatste setpoint uit flash klaar voordat de OpenTherm-hub begint
+  # te praten. Bij de allereerste start is er nog niets opgeslagen (NaN); dan
+  # wacht de hub zoals vroeger op HA.
+  on_boot:
+    priority: 600
+    then:
+      - lambda: |-
+          if (!std::isnan(id(laatste_setpoint))) {
+            id(stooklijn_setpoint).publish_state(id(laatste_setpoint));
+          }
+
+# Laatste geldige setpoint van HA, bewaard in flash. ESPHome schrijft hooguit
+# eens per minuut en alleen bij een wijziging, dat is ruim binnen wat het
+# flashgeheugen aankan.
+globals:
+  - id: laatste_setpoint
+    type: float
+    restore_value: true
+    initial_value: "NAN"
 
 esp32:
   board: esp32-c6-devkitc-1
@@ -79,8 +98,10 @@ sensor:
   # (handig om te verifiëren dat de ESP echt waarden binnen krijgt).
   # filter_out: nan zorgt dat het laatste geldige setpoint behouden blijft
   # als de verbinding met HA tijdelijk wegvalt.
+  # Elke geldige waarde gaat ook naar flash (globals laatste_setpoint) en door
+  # naar stooklijn_setpoint, de sensor die de OpenTherm-hub gebruikt.
   - platform: homeassistant
-    id: stooklijn_setpoint
+    id: setpoint_van_ha
     name: "Aanvoersetpoint (ontvangen van HA)"
     entity_id: ${setpoint_entity}
     unit_of_measurement: "°C"
@@ -89,12 +110,30 @@ sensor:
     accuracy_decimals: 1
     filters:
       - filter_out: nan
+    on_value:
+      then:
+        - lambda: |-
+            id(laatste_setpoint) = x;
+            id(stooklijn_setpoint).publish_state(x);
+
+  # Het setpoint dat als t_set over de OpenTherm-bus gaat. Na een herstart
+  # (bv. een update) staat hier meteen het laatste setpoint uit flash (zie
+  # on_boot), dus de warmtepomp krijgt vanaf de eerste seconde een geldige
+  # waarde en niet NaN tot HA weer verbonden is. Zonder geldige waarde
+  # meldt de hub CV uit (het CH-bit vereist t_set > 0).
+  - platform: template
+    id: stooklijn_setpoint
+    internal: true
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    update_interval: never
 
   # De waarde die de ESP als t_set op de OpenTherm-bus gebruikt, elke 30 s
   # teruggemeld aan HA. Dit is wat de ESP aanbiedt; of de warmtepomp het heeft
   # overgenomen, zie je alleen aan de pomp zelf (bv. het waterdoel in de
   # WeHeat-integratie). Gelijk aan het setpoint van de integratie, behalve als de
-  # verbinding met HA wegvalt: dan blijft hier de laatste geldige waarde staan.
+  # verbinding met HA wegvalt: dan blijft hier de laatste geldige waarde staan,
+  # ook na een herstart van de ESP.
   - platform: template
     name: "Aanvoersetpoint (naar boiler)"
     unit_of_measurement: "°C"

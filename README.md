@@ -342,7 +342,7 @@ Actief verwarmen/koelen wint altijd van de mode-keuze — je ziet dus ook wannee
 
 ### Verwijderen
 
-Verwijder de integratie via **Instellingen → Apparaten & diensten**. De geleerde stooklijn wordt dan ook gewist. Zet de ESPHome-bridge uit of flash hem opnieuw: die houdt anders het laatste setpoint vast.
+Verwijder de integratie via **Instellingen → Apparaten & diensten**. De geleerde stooklijn wordt dan ook gewist. Zet de ESPHome-bridge uit of flash hem opnieuw: die houdt anders het laatste setpoint vast, ook na een herstart (het staat in flash).
 
 ### Beter buitentemperatuur gebruiken
 
