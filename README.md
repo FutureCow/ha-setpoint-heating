@@ -99,8 +99,9 @@ T = clamp(T, T_min, T_max)
    | Energieprijssensor | optioneel | Zonneplan, Frank Energie, Tibber, Nordpool of ENTSO-e (zie [prijssensoren](#welke-prijssensoren-werken)) |
    | Setpoint input_number | optioneel | Leeg laten — ESPHome leest direct de sensor van de integratie |
    | Warmtepomp status-sensor | aanbevolen | `sensor.<warmtepomp>_heat_pump` uit de WeHeat-integratie. Nodig om niet te leren van zon en tapwater |
+   | Aanvoertemperatuur warmtepomp | optioneel | De gemeten watertemperatuur uit de pomp (WeHeat: *Watertemperatuur uit*). Met de status-sensor erbij leert de stooklijn niet als de pomp het setpoint niet haalt, zie [adaptieve stooklijn](#adaptieve-stooklijn) |
 
-   De sensoren kun je na het instellen niet meer wijzigen, behalve de status-sensor. Wil je een andere sensor, verwijder de integratie dan en voeg haar opnieuw toe.
+   De sensoren kun je na het instellen niet meer wijzigen, behalve de status-sensor en de aanvoertemperatuur. Wil je een andere sensor, verwijder de integratie dan en voeg haar opnieuw toe.
 
 4. Open daarna **Configureren** op de integratie en doorloop de 4 stappen: temperatuurinstellingen, stooklijn, geavanceerde correcties en extra sensoren. Stel vooral de **stooklijn** in: de standaardlijn is een schatting. Ter indicatie bij vloerverwarming: ongeveer 33 °C aanvoer bij −10 °C buiten en 21 °C bij 15 °C. Wordt het te warm of te koud, schuif dan alle punten op; de adaptieve stooklijn doet daarna de fijnafstemming.
 
@@ -234,7 +235,7 @@ Alles wat je kunt bijregelen, op één rij:
 - **Stap 1 — Temperatuurinstellingen:** doel, min/max, factoren
 - **Stap 2 — Stooklijn:** 5 (buitentemp → aanvoertemp) koppels
 - **Stap 3 — Geavanceerde correcties:** voorverwarm-bonus, besparing, zonnig/deels bewolkt
-- **Stap 4 — Extra sensoren:** status-sensor van de warmtepomp
+- **Stap 4 — Extra sensoren:** status-sensor en aanvoertemperatuur van de warmtepomp
 
 ### Via reset-knop
 - Wis alle geleerde stooklijn-offsets
@@ -251,6 +252,7 @@ De integratie leert over weken automatisch je 5 stooklijn-punten bij te slijpen 
 - Auto-reset bij handmatige curve-wijziging (buiten- of aanvoerwaarde)
 - Niet leren als het setpoint al op de minimale of maximale aanvoertemperatuur staat
 - Niet leren terwijl de warmtepomp tapwater maakt (`dhw` of `legionella_prevention`, alleen met gekoppelde status-sensor)
+- Te koud telt niet mee als de pomp het setpoint niet haalt: hij draait (verwarmen of ontdooien), maar het aanvoerwater blijft 30 minuten aaneen meer dan 2 °C onder het setpoint. Een hoger setpoint geeft dan geen extra warmte, bijvoorbeeld bij een begrensde compressor, stille modus of strenge vorst. Zonder die regel loopt de offset op tot +5 en stookt de lijn daarna te heet. Bij een gewone start loopt het water hooguit een paar minuten achter, dat telt dus wel mee. Alleen met status-sensor én aanvoertemperatuur
 - Niet leren zolang een temperatuursensor is weggevallen (zie [sensoruitval](#wat-als-een-temperatuursensor-wegvalt))
 
 **Stabiliteitseisen** (voorkomt leren van verkeerde signalen):
@@ -297,6 +299,7 @@ De aanvoersetpoint-sensor heeft attributen die laten zien hoe het setpoint is op
 | `zon_bron` | `pv-prognose`, `weer` of `gemengd` |
 | `begrensd` | `true` als het setpoint op de minimale of maximale aanvoertemperatuur is afgekapt |
 | `terugval` | Tekst als een temperatuursensor is weggevallen, anders leeg |
+| `pomp_haalt_setpoint_niet` | `true` als de pomp het setpoint al 30 minuten niet haalt; te koud telt dan niet mee voor het leren |
 | `geleerde_offset_totaal` | Som van de vijf geleerde offsets |
 
 ### Bediening

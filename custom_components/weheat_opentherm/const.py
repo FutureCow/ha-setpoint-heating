@@ -13,6 +13,7 @@ CONF_WEATHER_ENTITY = "weather_entity"
 CONF_PRICE_SENSOR = "price_sensor"
 CONF_SETPOINT_ENTITY = "setpoint_entity"
 CONF_HEATPUMP_STATUS_SENSOR = "heatpump_status_sensor"  # bv. sensor.<warmtepomp>_heat_pump
+CONF_FLOW_TEMP_SENSOR = "flow_temp_sensor"  # gemeten aanvoertemperatuur van de warmtepomp
 
 # Options keys (editable via options flow or number entities)
 CONF_TARGET_TEMP = "target_temp"
@@ -81,6 +82,7 @@ KEY_HVAC_MODE = "hvac_mode"             # door gebruiker gekozen
 KEY_EFFECTIVE_MODE = "effective_mode"   # daadwerkelijk actief (heat/off na stookgrens)
 KEY_HEATPUMP_STATUS = "heatpump_status" # rauwe state van de WeHeat status-sensor
 KEY_FALLBACK = "fallback"               # tekst als een sensor is weggevallen, anders None
+KEY_SHORT_OF_SETPOINT = "short_of_setpoint"  # pomp haalt het setpoint al 30 min niet
 
 
 def device_info(entry_id: str) -> DeviceInfo:

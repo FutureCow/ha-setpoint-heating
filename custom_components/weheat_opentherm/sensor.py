@@ -32,6 +32,7 @@ from .const import (
     KEY_OFFSETS,
     KEY_OUTDOOR_TEMP,
     KEY_ROOM_TEMP,
+    KEY_SHORT_OF_SETPOINT,
     KEY_T_DEFINITIEF,
     KEY_T_KAMER_COMP,
     KEY_T_PRIJS,
@@ -294,5 +295,6 @@ class WeheatSetpointSensor(WeheatSensor):
             "t_max": t_max,
             "begrensd": was_clamped,
             "geleerde_offset_totaal": learned_adjustment,
+            "pomp_haalt_setpoint_niet": bool(data.get(KEY_SHORT_OF_SETPOINT)),
             "terugval": data.get(KEY_FALLBACK),
         }

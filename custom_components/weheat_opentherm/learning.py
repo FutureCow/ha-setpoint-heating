@@ -27,6 +27,14 @@ _PUMP_HEATING_STATE = "heating"   # state van de WeHeat status-sensor bij verwar
 # Pomp maakt tapwater: de kamer krijgt dan geen warmte, maar dat ligt niet aan
 # de stooklijn. Tijdens deze standen wordt niets gemeten, in beide richtingen.
 _PUMP_SKIP_STATES = frozenset({"dhw", "legionella_prevention"})
+# Pomp draait, maar het aanvoerwater blijft ruim onder het setpoint: de pomp
+# levert niet meer (begrensd, stille modus, te klein bij vorst). Een hoger
+# setpoint geeft dan geen extra warmte, dus "te koud" zegt niets over de
+# stooklijn. Bij een gewone start loopt het water hooguit ~5 min achter;
+# pas na 30 min aaneen telt het als tekort. Ontdooien onderbreekt dat niet.
+_PUMP_RUNNING_STATES = frozenset({_PUMP_HEATING_STATE, "defrosting"})
+_FLOW_SHORTFALL = 2.0             # °C onder het setpoint
+_FLOW_SHORTFALL_TIME = timedelta(minutes=30)
 
 
 def storage_key(entry_id: str) -> str:
@@ -41,7 +49,8 @@ class LearningEngine:
       1. Elke coordinator-tick: indien stabiel (geen doeltemp-wijziging, trage
          buitentemp), bewaar (kamer_error) in de bucket van afgeronde buitentemp.
          Te warm terwijl de pomp niet verwarmt telt niet: dat komt door zon of
-         weer, niet door de stooklijn. Tijdens tapwater telt niets mee.
+         weer, niet door de stooklijn. Tijdens tapwater telt niets mee. Te koud
+         terwijl de pomp het setpoint al 30 min niet haalt telt ook niet.
       2. Eén keer per uur: per curve-punt het dichtstbijzijnde bucket bekijken,
          en bij persistente afwijking >0.3°C de offset met learning_rate aanpassen.
       3. Offsets begrensd op ±5°C t.o.v. originele curve.
@@ -55,6 +64,14 @@ class LearningEngine:
         self._store: Store = Store(hass, STORAGE_VERSION, storage_key(entry_id))
         self._loaded = False
         self._data: dict[str, Any] = self._default_data()
+        # Niet opgeslagen: na een herstart begint de 30 minuten opnieuw.
+        self._shortfall_since = None
+        self._short_of_setpoint = False
+
+    @property
+    def short_of_setpoint(self) -> bool:
+        """True als de pomp het setpoint al minstens 30 minuten niet haalt."""
+        return self._short_of_setpoint
 
     @staticmethod
     def _default_data() -> dict[str, Any]:
@@ -116,6 +133,7 @@ class LearningEngine:
         heatpump_status: str | None = None,
         flow_setpoint: float | None = None,
         clamped: int = 0,
+        flow_temp: float | None = None,
     ) -> None:
         """Voer één observatie-cyclus uit en mogelijk een leerstap.
 
@@ -126,6 +144,9 @@ class LearningEngine:
         clamped: +1 als het setpoint op t_max is begrensd, -1 bij t_min, anders 0.
         Een afwijking in de richting van de grens kan de stooklijn dan niet
         oplossen; meetellen zou de offsets alleen laten oplopen.
+        flow_temp: gemeten aanvoertemperatuur, of None. Blijft die met draaiende
+        pomp 30 min ruim onder het setpoint, dan telt "te koud" niet mee: de
+        pomp levert niet meer, hoe hoog het setpoint ook is.
         """
         await self.async_load()
         now = dt_util.utcnow()
@@ -150,6 +171,10 @@ class LearningEngine:
             self._data["last_target_temp"] = target_temp
             self._data["last_target_change_iso"] = now.isoformat()
 
+        short_of_setpoint = self._update_shortfall(
+            heatpump_status, flow_setpoint, flow_temp, now
+        )
+
         if learning_rate <= 0.0:
             self._schedule_save()
             return
@@ -168,9 +193,11 @@ class LearningEngine:
             pump_not_heating or setpoint_below_room
         )
         against_limit = (error > 0 and clamped > 0) or (error < 0 and clamped < 0)
+        pump_cannot_deliver = error > 0 and short_of_setpoint
         making_hot_water = heatpump_status in _PUMP_SKIP_STATES
         if (
             not making_hot_water
+            and not pump_cannot_deliver
             and outdoor_stable
             and target_stable
             and not overheated_without_heating
@@ -189,6 +216,44 @@ class LearningEngine:
                 self._data["last_learn_iso"] = now.isoformat()
 
         self._schedule_save()
+
+    def _update_shortfall(
+        self,
+        heatpump_status: str | None,
+        flow_setpoint: float | None,
+        flow_temp: float | None,
+        now,
+    ) -> bool:
+        """Houd bij of de pomp het setpoint al 30 minuten aaneen niet haalt.
+
+        Alleen met status-sensor: zonder status is niet te zien of de pomp
+        draait, en stilstaand water koelt ook af tot onder het setpoint.
+        """
+        running = heatpump_status in _PUMP_RUNNING_STATES
+        if (
+            not running
+            or flow_temp is None
+            or flow_setpoint is None
+            or flow_setpoint - flow_temp <= _FLOW_SHORTFALL
+        ):
+            if self._short_of_setpoint:
+                _LOGGER.info("Pomp haalt het setpoint weer; leren telt 'te koud' weer mee")
+            self._shortfall_since = None
+            self._short_of_setpoint = False
+            return False
+
+        if self._shortfall_since is None:
+            self._shortfall_since = now
+        short = now - self._shortfall_since >= _FLOW_SHORTFALL_TIME
+        if short and not self._short_of_setpoint:
+            _LOGGER.info(
+                "Pomp haalt het setpoint al 30 min niet (aanvoer %.1f, setpoint %.1f); "
+                "'te koud' telt niet mee voor het leren",
+                flow_temp,
+                flow_setpoint,
+            )
+        self._short_of_setpoint = short
+        return short
 
     @staticmethod
     def _curve_signature(curve_points: list[list[float]]) -> str:

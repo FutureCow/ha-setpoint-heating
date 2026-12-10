@@ -10,7 +10,8 @@
           "weather_entity": "Weather entity (optional)",
           "price_sensor": "Energy price sensor (optional)",
           "setpoint_entity": "Setpoint input_number (optional)",
-          "heatpump_status_sensor": "Heat pump status sensor (recommended)"
+          "heatpump_status_sensor": "Heat pump status sensor (recommended)",
+          "flow_temp_sensor": "Heat pump flow temperature (optional)"
         },
         "data_description": {
           "room_temp_sensor": "Temperature of the room that matters most for heating, usually the living room. Not near a window, stove or in the sun. Use the same sensor in the ESPHome bridge.",
@@ -18,7 +19,8 @@
           "weather_entity": "For wind and sun corrections. Must provide an hourly forecast, such as Met.no (default in HA), OpenWeatherMap or KNMI; Buienradar only has a daily forecast. If the Energy dashboard has a solar forecast (e.g. Forecast.Solar or Solar Forecast ML), the sun correction uses it.",
           "price_sensor": "Dynamic electricity price, e.g. Zonneplan, Frank Energie (current all-in price), Tibber, Nordpool or ENTSO-e. Without a price list the price correction stays 0.",
           "setpoint_entity": "Usually leave empty: the ESPHome bridge reads this integration's supply setpoint sensor. Only fill in if you also want the setpoint in an input_number.",
-          "heatpump_status_sensor": "The status sensor from the WeHeat integration, e.g. sensor.<heat pump>_heat_pump. With it the curve does not learn from sun or hot water, and the thermostat shows whether the pump is heating."
+          "heatpump_status_sensor": "The status sensor from the WeHeat integration, e.g. sensor.<heat pump>_heat_pump. With it the curve does not learn from sun or hot water, and the thermostat shows whether the pump is heating.",
+          "flow_temp_sensor": "Measured temperature of the water the heat pump sends to the house, e.g. the water outlet temperature from the WeHeat integration. Works together with the status sensor: if the pump stays short of the setpoint for 30 minutes (water more than 2 °C too cold, e.g. a limited compressor), the curve does not learn from a cold room."
         }
       }
     },
@@ -72,10 +74,12 @@
         "title": "Extra sensors",
         "description": "Optional integrations with other HA sensors.",
         "data": {
-          "heatpump_status_sensor": "Heat pump status sensor"
+          "heatpump_status_sensor": "Heat pump status sensor",
+          "flow_temp_sensor": "Heat pump flow temperature"
         },
         "data_description": {
-          "heatpump_status_sensor": "The status sensor from the WeHeat integration, e.g. sensor.<heat pump>_heat_pump. Recommended: with it the curve does not learn from sun or hot water, and the thermostat shows whether the pump is heating. Leave empty to disable."
+          "heatpump_status_sensor": "The status sensor from the WeHeat integration, e.g. sensor.<heat pump>_heat_pump. Recommended: with it the curve does not learn from sun or hot water, and the thermostat shows whether the pump is heating. Leave empty to disable.",
+          "flow_temp_sensor": "Measured temperature of the water the heat pump sends to the house, e.g. the water outlet temperature from the WeHeat integration. Only works together with the status sensor: if the pump stays short of the setpoint for 30 minutes (water more than 2 °C too cold, e.g. a limited compressor or silent mode), the curve does not learn from a cold room. Leave empty to disable."
         }
       },
       "advanced": {

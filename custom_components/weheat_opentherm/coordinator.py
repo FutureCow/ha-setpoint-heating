@@ -15,6 +15,7 @@ from .const import (
     CONF_COMPENSATION_FACTOR,
     CONF_CURVE_POINTS,
     CONF_EXPENSIVE_SAVING_DELTA,
+    CONF_FLOW_TEMP_SENSOR,
     CONF_FORECAST_HOURS,
     CONF_HEATPUMP_STATUS_SENSOR,
     CONF_HVAC_MODE,
@@ -58,6 +59,7 @@ from .const import (
     KEY_OFFSETS,
     KEY_OUTDOOR_TEMP,
     KEY_ROOM_TEMP,
+    KEY_SHORT_OF_SETPOINT,
     KEY_T_DEFINITIEF,
     KEY_T_KAMER_COMP,
     KEY_T_PRIJS,
@@ -144,6 +146,12 @@ class WeheatCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             state = self.hass.states.get(heatpump_status_sensor)
             if state is not None and state.state not in ("unknown", "unavailable", ""):
                 heatpump_status = state.state
+        flow_temp_sensor: str | None = (
+            opts.get(CONF_FLOW_TEMP_SENSOR) or data.get(CONF_FLOW_TEMP_SENSOR)
+        )
+        flow_temp: float | None = (
+            self._read_sensor(flow_temp_sensor) if flow_temp_sensor else None
+        )
 
         outdoor_temp = self._read_sensor(outdoor_sensor)
         room_temp: float | None = self._read_sensor(room_sensor)
@@ -299,6 +307,7 @@ class WeheatCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 heatpump_status=heatpump_status,
                 flow_setpoint=t_definitief,
                 clamped=clamped,
+                flow_temp=flow_temp,
             )
 
         return {
@@ -317,6 +326,7 @@ class WeheatCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             KEY_EFFECTIVE_MODE: HVAC_MODE_HEAT,
             KEY_HEATPUMP_STATUS: heatpump_status,
             KEY_FALLBACK: fallback,
+            KEY_SHORT_OF_SETPOINT: self.learning.short_of_setpoint,
         }
 
     def _update_heating_allowed(
