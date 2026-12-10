@@ -252,7 +252,7 @@ De integratie leert over weken automatisch je 5 stooklijn-punten bij te slijpen 
 - Auto-reset bij handmatige curve-wijziging (buiten- of aanvoerwaarde)
 - Niet leren als het setpoint al op de minimale of maximale aanvoertemperatuur staat
 - Niet leren terwijl de warmtepomp tapwater maakt (`dhw` of `legionella_prevention`, alleen met gekoppelde status-sensor)
-- Te koud telt niet mee als de pomp het setpoint niet haalt: hij draait (verwarmen of ontdooien), maar het aanvoerwater blijft 30 minuten aaneen meer dan 2 °C onder het setpoint. Een hoger setpoint geeft dan geen extra warmte, bijvoorbeeld bij een begrensde compressor, stille modus of strenge vorst. Zonder die regel loopt de offset op tot +5 en stookt de lijn daarna te heet. Bij een gewone start loopt het water hooguit een paar minuten achter, dat telt dus wel mee. Alleen met status-sensor én aanvoertemperatuur
+- Te koud telt niet mee als de pomp het setpoint niet haalt: hij draait (verwarmen of ontdooien), maar het aanvoerwater blijft 30 minuten aaneen meer dan 2 °C onder het setpoint. Een positieve prijscorrectie telt daarbij niet mee: na een sprong van +1,5 bij goedkope stroom heeft de pomp vaak een uur nodig, en dat zegt niets over de stooklijn. Een hoger setpoint geeft dan geen extra warmte, bijvoorbeeld bij een begrensde compressor, stille modus of strenge vorst. Zonder die regel loopt de offset op tot +5 en stookt de lijn daarna te heet. Bij een gewone start loopt het water hooguit een paar minuten achter, dat telt dus wel mee. Alleen met status-sensor én aanvoertemperatuur
 - Niet leren zolang een temperatuursensor is weggevallen (zie [sensoruitval](#wat-als-een-temperatuursensor-wegvalt))
 
 **Stabiliteitseisen** (voorkomt leren van verkeerde signalen):

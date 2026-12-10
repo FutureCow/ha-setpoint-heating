@@ -308,6 +308,7 @@ class WeheatCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 flow_setpoint=t_definitief,
                 clamped=clamped,
                 flow_temp=flow_temp,
+                price_boost=t_prijs,
             )
 
         return {

@@ -134,6 +134,7 @@ class LearningEngine:
         flow_setpoint: float | None = None,
         clamped: int = 0,
         flow_temp: float | None = None,
+        price_boost: float = 0.0,
     ) -> None:
         """Voer één observatie-cyclus uit en mogelijk een leerstap.
 
@@ -147,6 +148,9 @@ class LearningEngine:
         flow_temp: gemeten aanvoertemperatuur, of None. Blijft die met draaiende
         pomp 30 min ruim onder het setpoint, dan telt "te koud" niet mee: de
         pomp levert niet meer, hoe hoog het setpoint ook is.
+        price_boost: de prijscorrectie in het setpoint. Een positieve correctie
+        (goedkope stroom) telt niet mee in dat tekort: een sprong van +1,5
+        haalt de pomp vaak pas na een uur, en dat zegt niets over de stooklijn.
         """
         await self.async_load()
         now = dt_util.utcnow()
@@ -171,8 +175,11 @@ class LearningEngine:
             self._data["last_target_temp"] = target_temp
             self._data["last_target_change_iso"] = now.isoformat()
 
+        flow_demand = (
+            flow_setpoint - max(price_boost, 0.0) if flow_setpoint is not None else None
+        )
         short_of_setpoint = self._update_shortfall(
-            heatpump_status, flow_setpoint, flow_temp, now
+            heatpump_status, flow_demand, flow_temp, now
         )
 
         if learning_rate <= 0.0:
@@ -220,12 +227,13 @@ class LearningEngine:
     def _update_shortfall(
         self,
         heatpump_status: str | None,
-        flow_setpoint: float | None,
+        flow_demand: float | None,
         flow_temp: float | None,
         now,
     ) -> bool:
         """Houd bij of de pomp het setpoint al 30 minuten aaneen niet haalt.
 
+        flow_demand is het setpoint zonder positieve prijscorrectie.
         Alleen met status-sensor: zonder status is niet te zien of de pomp
         draait, en stilstaand water koelt ook af tot onder het setpoint.
         """
@@ -233,8 +241,8 @@ class LearningEngine:
         if (
             not running
             or flow_temp is None
-            or flow_setpoint is None
-            or flow_setpoint - flow_temp <= _FLOW_SHORTFALL
+            or flow_demand is None
+            or flow_demand - flow_temp <= _FLOW_SHORTFALL
         ):
             if self._short_of_setpoint:
                 _LOGGER.info("Pomp haalt het setpoint weer; leren telt 'te koud' weer mee")
@@ -247,10 +255,10 @@ class LearningEngine:
         short = now - self._shortfall_since >= _FLOW_SHORTFALL_TIME
         if short and not self._short_of_setpoint:
             _LOGGER.info(
-                "Pomp haalt het setpoint al 30 min niet (aanvoer %.1f, setpoint %.1f); "
-                "'te koud' telt niet mee voor het leren",
+                "Pomp haalt het setpoint al 30 min niet (aanvoer %.1f, setpoint "
+                "zonder prijsbonus %.1f); 'te koud' telt niet mee voor het leren",
                 flow_temp,
-                flow_setpoint,
+                flow_demand,
             )
         self._short_of_setpoint = short
         return short
