@@ -4,8 +4,10 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta
 
+from astral import Observer
+from astral.sun import elevation
+
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.sun import get_astral_location
 from homeassistant.util import dt as dt_util
 
 from .solar_forecast import async_get_pv_forecast
@@ -86,9 +88,11 @@ def _sun_is_up(hass: HomeAssistant, forecast_time: str | None) -> bool:
     when: datetime | None = dt_util.parse_datetime(forecast_time) if forecast_time else None
     if when is None:
         return True
-    location, elevation = get_astral_location(hass)
-    sun_elevation = location.solar_elevation(when + timedelta(minutes=30), elevation)
-    return sun_elevation >= _SUN_MIN_ELEVATION
+    # Rechtstreeks met astral (zit in HA): de hulpfunctie get_astral_location
+    # verdwijnt in HA 2027.7 en haar opvolger bestaat pas sinds 2026.7.
+    observer = Observer(hass.config.latitude, hass.config.longitude, hass.config.elevation)
+    middle_of_hour = dt_util.as_utc(when) + timedelta(minutes=30)
+    return elevation(observer, middle_of_hour) >= _SUN_MIN_ELEVATION
 
 
 _KMH_PER_UNIT = {"m/s": 3.6, "mph": 1.60934, "kn": 1.852, "ft/s": 1.09728}

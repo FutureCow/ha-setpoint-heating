@@ -22,7 +22,7 @@ _MAX_OFFSET = 5.0                 # °C — maximale drift t.o.v. originele curv
 _STABLE_TARGET_MIN = 60           # min — geen doeltemp-wijziging in deze periode
 _STABLE_OUTDOOR_RATE = 1.0        # °C/uur — max buitentemp-veranderingssnelheid
 _OUTDOOR_REF_INTERVAL = timedelta(minutes=10)
-_SAVE_DEBOUNCE = 300              # seconden — debounce voor disk writes
+_SAVE_INTERVAL = 300              # seconden — minimale tijd tussen twee schrijfacties
 _PUMP_HEATING_STATE = "heating"   # state van de WeHeat status-sensor bij verwarmen
 # Pomp maakt tapwater: de kamer krijgt dan geen warmte, maar dat ligt niet aan
 # de stooklijn. Tijdens deze standen wordt niets gemeten, in beide richtingen.
@@ -67,6 +67,8 @@ class LearningEngine:
         # Niet opgeslagen: na een herstart begint de 30 minuten opnieuw.
         self._shortfall_since = None
         self._short_of_setpoint = False
+        # True zolang er een schrijfactie klaarstaat, zie _schedule_save.
+        self._save_pending = False
 
     @property
     def short_of_setpoint(self) -> bool:
@@ -120,6 +122,9 @@ class LearningEngine:
     async def async_reset(self) -> None:
         """Reset alle geleerde offsets en bucket-data."""
         self._data = self._default_data()
+        # async_save schrijft meteen en laat een klaarstaande schrijfactie
+        # vervallen; de volgende tick moet dus een nieuwe kunnen plannen.
+        self._save_pending = False
         await self._store.async_save(self._data)
         _LOGGER.info("Adaptieve stooklijn gereset")
 
@@ -392,5 +397,18 @@ class LearningEngine:
             )
 
     def _schedule_save(self) -> None:
-        """Vraag debounced save aan (max 1× per 5 min)."""
-        self._store.async_delay_save(lambda: self._data, _SAVE_DEBOUNCE)
+        """Plan een schrijfactie over 5 min, tenzij er al een klaarstaat.
+
+        async_delay_save schuift het schrijfmoment bij elke aanroep op. Met een
+        aanroep per minuut zou er tijdens bedrijf nooit geschreven worden en
+        waren de geleerde offsets na een crash of stroomuitval weg.
+        """
+        if self._save_pending:
+            return
+        self._save_pending = True
+        self._store.async_delay_save(self._data_to_save, _SAVE_INTERVAL)
+
+    def _data_to_save(self) -> dict[str, Any]:
+        """Geef de actuele staat; Store roept dit aan op het schrijfmoment."""
+        self._save_pending = False
+        return self._data
