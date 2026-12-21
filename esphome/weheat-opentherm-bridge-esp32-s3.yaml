@@ -1,0 +1,309 @@
+# OpenTherm-bridge voor het "OpenTherm Master Board - ESP32-S3" van LEOTRO (te
+# koop bij TinyTronics), revisie 1.1 en 1.2. De OpenTherm-schakeling zit op het
+# bord zelf, een los shield is niet nodig.
+#
+# Doet hetzelfde als weheat-opentherm-bridge.yaml (ESP32-C6 met los shield).
+# Alleen het bord, de OpenTherm-pinnen en de led verschillen.
+#
+# Pinnen volgens het schema van de maker:
+# https://github.com/Leotro-Engineering/OpenTherm-Master-Board
+
+substitutions:
+  device_name: weheat-ot
+  friendly_name: "WeHeat OpenTherm"
+
+  # Entiteiten in HA. De namen van de integratie volgen de taal die HA had
+  # toen je de integratie toevoegde. Controleer ze onder Instellingen →
+  # Entiteiten. In het Engels heten ze sensor.weheat_opentherm_supply_setpoint,
+  # sensor.weheat_opentherm_active_mode en climate.weheat_opentherm_heating_target.
+  setpoint_entity: sensor.weheat_opentherm_aanvoersetpoint
+  mode_entity: sensor.weheat_opentherm_actieve_modus
+  thermostat_entity: climate.weheat_opentherm_verwarmingsdoelwit
+  # Je eigen kamertemperatuursensor (dezelfde als in de integratie).
+  room_temp_entity: sensor.woonkamer_temperatuur
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  # Zet het laatste setpoint uit flash klaar voordat de OpenTherm-hub begint
+  # te praten. Bij de allereerste start is er nog niets opgeslagen (NaN); dan
+  # wacht de hub zoals vroeger op HA.
+  on_boot:
+    priority: 600
+    then:
+      - lambda: |-
+          if (!std::isnan(id(laatste_setpoint))) {
+            id(stooklijn_setpoint).publish_state(id(laatste_setpoint));
+          }
+
+# Laatste geldige setpoint van HA, bewaard in flash. ESPHome schrijft hooguit
+# eens per minuut en alleen bij een wijziging, dat is ruim binnen wat het
+# flashgeheugen aankan.
+globals:
+  - id: laatste_setpoint
+    type: float
+    restore_value: true
+    initial_value: "NAN"
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  # De module op het bord heeft 8 MB. Zonder deze regel gebruikt ESPHome er 4.
+  flash_size: 8MB
+  framework:
+    type: esp-idf
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "${friendly_name} AP"
+    password: !secret ap_password
+
+captive_portal:
+
+logger:
+  level: INFO
+  logs:
+    component: ERROR
+    # Optioneel: ontkoppel onderstaande regel als "Timeout while waiting for
+    # response from device" warnings je log volspammen. Dit zijn meestal
+    # niet-fatale OT-timeouts waar de slave niet reageert op een specifiek
+    # message-ID. Andere opentherm-issues (ERROR-level) blijven zichtbaar.
+    # opentherm: ERROR
+
+api:
+  # Niet herstarten als HA lang wegblijft (standaard na 15 minuten): de bridge
+  # draait dan gewoon door op het laatste setpoint.
+  reboot_timeout: 0s
+  encryption:
+    key: !secret api_key
+
+# Updates via wifi zijn versleuteld met api_key (ESPHome 2026.9 of nieuwer).
+ota:
+  - platform: esphome
+    encryption:
+
+# Webpagina van de bridge: inloggen met admin en het wachtwoord ap_password.
+# Firmware uploaden staat hier uit, want dat gaat buiten de sleutel van ota om.
+web_server:
+  port: 80
+  ota: false
+  auth:
+    type: digest
+    username: admin
+    password: !secret ap_password
+
+# ─── OpenTherm Hub ───────────────────────────────────────────────────────────
+#
+# t_set leest het berekende aanvoersetpoint rechtstreeks uit de HA-integratie.
+# Entity: ${setpoint_entity} (zie substitutions)
+# (aangemaakt door de weheat_opentherm custom integratie)
+#
+opentherm:
+  # Deze pinnen liggen vast op het bord (OT_IN en OT_OUT in het schema).
+  in_pin: GPIO10
+  out_pin:
+    number: GPIO3
+    # GPIO3 is een strapping-pin, daar waarschuwt ESPHome normaal voor. Hier kan
+    # het geen kwaad: de ESP32-S3 kijkt er bij het opstarten alleen naar om de
+    # JTAG-aansluiting te kiezen, en pas nadat daar een eFuse voor is gezet.
+    ignore_strapping_warning: true
+  # sync_mode true = blokkerende reads, betrouwbaarder bij timing-issues.
+  # Bij regelmatige "Timeout while waiting for response" warnings is dit
+  # een betere keuze dan async (false). Iets trager maar stabieler.
+  sync_mode: true
+  t_set: stooklijn_setpoint
+  t_room: kamertemperatuur
+  t_room_set: kamer_setpoint
+  # ch_enable wordt beheerd door ch_enable_switch beneden, die automatisch
+  # wordt gezet door de automation op text_sensor "actieve_modus".
+  # Koelen gaat via de interne stooklijn van de WeHeat (geen OpenTherm).
+
+# ─── Sensors ─────────────────────────────────────────────────────────────────
+sensor:
+  # Aanvoersetpoint, ontvangen van de HA weheat_opentherm integratie.
+  # name: zorgt dat de ontvangen waarde ook als HA-entity zichtbaar wordt
+  # (handig om te verifiëren dat de ESP echt waarden binnen krijgt).
+  # filter_out: nan zorgt dat het laatste geldige setpoint behouden blijft
+  # als de verbinding met HA tijdelijk wegvalt.
+  # Elke geldige waarde gaat ook naar flash (globals laatste_setpoint) en door
+  # naar stooklijn_setpoint, de sensor die de OpenTherm-hub gebruikt.
+  - platform: homeassistant
+    id: setpoint_van_ha
+    name: "Aanvoersetpoint (ontvangen van HA)"
+    entity_id: ${setpoint_entity}
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - filter_out: nan
+    on_value:
+      then:
+        - lambda: |-
+            id(laatste_setpoint) = x;
+            id(stooklijn_setpoint).publish_state(x);
+
+  # Het setpoint dat als t_set over de OpenTherm-bus gaat. Na een herstart
+  # (bv. een update) staat hier meteen het laatste setpoint uit flash (zie
+  # on_boot), dus de warmtepomp krijgt vanaf de eerste seconde een geldige
+  # waarde en niet NaN tot HA weer verbonden is. Zonder geldige waarde
+  # meldt de hub CV uit (het CH-bit vereist t_set > 0).
+  - platform: template
+    id: stooklijn_setpoint
+    internal: true
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    update_interval: never
+
+  # De waarde die de ESP als t_set op de OpenTherm-bus gebruikt, elke 30 s
+  # teruggemeld aan HA. Dit is wat de ESP aanbiedt; of de warmtepomp het heeft
+  # overgenomen, zie je alleen aan de pomp zelf (bv. het waterdoel in de
+  # WeHeat-integratie). Gelijk aan het setpoint van de integratie, behalve als de
+  # verbinding met HA wegvalt: dan blijft hier de laatste geldige waarde staan,
+  # ook na een herstart van de ESP.
+  - platform: template
+    name: "Aanvoersetpoint (naar boiler)"
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: 30s
+    lambda: |-
+      return id(stooklijn_setpoint).state;
+
+  # Kamertemperatuur — doorgestuurd naar warmtepomp via OpenTherm t_room (ID 24)
+  - platform: homeassistant
+    id: kamertemperatuur
+    entity_id: ${room_temp_entity}
+    unit_of_measurement: "°C"
+    device_class: temperature
+    accuracy_decimals: 1
+    filters:
+      - filter_out: nan
+
+  # Gewenste kamertemperatuur — doorgestuurd via OpenTherm t_room_set (ID 16).
+  # De WeHeat toont deze alleen (anders staat er -1); de regeling zelf zit in
+  # het aanvoersetpoint van de integratie.
+  - platform: homeassistant
+    id: kamer_setpoint
+    entity_id: ${thermostat_entity}
+    attribute: temperature
+    unit_of_measurement: "°C"
+    device_class: temperature
+    accuracy_decimals: 1
+    filters:
+      - filter_out: nan
+
+  # OpenTherm boilersensoren
+  # Filters: OpenTherm geeft temperaturen in stappen van 1/256 °C. Zonder filter
+  # wordt elke minieme schommeling een nieuwe state in de recorder (~25.000/dag).
+  # throttle_average: hooguit eens per 30 s een gemiddelde, zodat een waarde op
+  # een afrondingsgrens niet heen en weer springt.
+  # delta 0.05 in plaats van 0.1: na afronden kan een stap van 0,1 door
+  # floating point net onder 0,1 uitkomen en dan tegengehouden worden.
+  # CV-druk, branderstarts, branderuren en CV-pompuren zijn weggelaten: de
+  # Flint P40 geeft daar altijd 0 en ze kosten alleen tijd op de OpenTherm-bus.
+  - platform: opentherm
+    rel_mod_level:
+      name: "Modulatieniveau"
+      unit_of_measurement: "%"
+      filters:
+        - delta: 1
+    t_boiler:
+      name: "Aanvoertemperatuur (gemeten)"
+      unit_of_measurement: "°C"
+      filters:
+        - throttle_average: 30s
+        - round: 1
+        - delta: 0.05
+    t_ret:
+      name: "Retourtemperatuur"
+      unit_of_measurement: "°C"
+      filters:
+        - throttle_average: 30s
+        - round: 1
+        - delta: 0.05
+    t_outside:
+      name: "Buitentemperatuur (WeHeat)"
+      unit_of_measurement: "°C"
+      filters:
+        - throttle_average: 30s
+        - round: 1
+        - delta: 0.05
+
+  - platform: uptime
+    name: "Uptime"
+  - platform: wifi_signal
+    name: "WiFi signaal"
+    update_interval: 60s
+
+# ─── Binary Sensors ───────────────────────────────────────────────────────────
+binary_sensor:
+  - platform: opentherm
+    flame_on:
+      name: "Brander aan"
+    ch_active:
+      name: "CV actief"
+    fault_indication:
+      name: "Storing"
+      device_class: problem
+      entity_category: diagnostic
+    diagnostic_indication:
+      name: "Diagnose-event"
+      entity_category: diagnostic
+    low_water_pressure:
+      name: "Lage waterdruk"
+      device_class: problem
+      entity_category: diagnostic
+  - platform: status
+    name: "Apparaatstatus"
+
+# ─── Switches ─────────────────────────────────────────────────────────────────
+# ch_enable wordt automatisch gezet door de automation op text_sensor
+# "actieve_modus" hieronder. Diagnostic-categorie: zichtbaar in HA voor debug,
+# maar handmatige toggle wordt direct overschreven zodra de integratie een
+# nieuwe modus stuurt.
+# RESTORE_DEFAULT_OFF: na een herstart van de ESP komt de laatste stand terug,
+# zodat de warmtepomp niet uitgaat tot HA opnieuw de modus heeft gestuurd.
+switch:
+  - platform: opentherm
+    ch_enable:
+      name: "CV inschakelen"
+      id: ch_enable_switch
+      restore_mode: RESTORE_DEFAULT_OFF
+      entity_category: diagnostic
+
+# Groene led op het bord: knippert traag bij een waarschuwing, snel bij een fout
+# en is anders uit. De rode led brandt zodra het bord spanning heeft.
+status_led:
+  pin: GPIO2
+
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      name: "IP-adres"
+
+  # Leest de EFFECTIEVE modus uit de integratie ("heat" of "off").
+  # "heat" bij climate=HEAT en buitentemp onder de stookgrens; anders "off".
+  # on_value automation schakelt ch_enable_switch synchroon mee.
+  # Alleen "heat" en "off" schakelen: bij "unavailable"/"unknown" (bv. terwijl
+  # HA herstart en de integratie nog laadt) blijft de laatste stand staan,
+  # zodat de warmtepomp niet even uitgaat.
+  - platform: homeassistant
+    id: actieve_modus
+    name: "Actieve modus (van integratie)"
+    entity_id: ${mode_entity}
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: 'return x == "heat";'
+            then:
+              - switch.turn_on: ch_enable_switch
+        - if:
+            condition:
+              lambda: 'return x == "off";'
+            then:
+              - switch.turn_off: ch_enable_switch

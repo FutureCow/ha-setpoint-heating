@@ -3,7 +3,7 @@
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/integration)
 [![GitHub Release](https://img.shields.io/github/v/release/FutureCow/ha-setpoint-heating)](https://github.com/FutureCow/ha-setpoint-heating/releases)
 
-Home Assistant custom integratie die elke minuut het optimale **OpenTherm aanvoertemperatuur-setpoint** berekent voor een **WeHeat-warmtepomp** met OpenTherm-aansluiting. Het setpoint wordt via ESPHome op een ESP32-C6 OpenTherm gateway naar de warmtepomp gestuurd.
+Home Assistant custom integratie die elke minuut het optimale **OpenTherm aanvoertemperatuur-setpoint** berekent voor een **WeHeat-warmtepomp** met OpenTherm-aansluiting. Het setpoint wordt via ESPHome op een ESP32 met OpenTherm-aansluiting naar de warmtepomp gestuurd.
 
 Dit is een hobbyproject en geen product van WeHeat. Het staat los van de officiële WeHeat-integratie in Home Assistant en kan ernaast draaien.
 
@@ -46,8 +46,8 @@ De berekening combineert klassieke stooklijn-regeling met kamercompensatie, weer
 └──────────────────────┬───────────────────────────────────────┘
                        ▼
               ┌────────────────────┐
-              │ ESPHome ESP32-C6   │ leest sensor uit HA
-              │ + OpenTherm shield │ stuurt t_set via OT-bus
+              │ ESPHome op ESP32   │ leest sensor uit HA
+              │ met OpenTherm      │ stuurt t_set via OT-bus
               └─────────┬──────────┘
                         ▼
               ┌────────────────────┐
@@ -66,7 +66,7 @@ T = clamp(T, T_min, T_max)
 
 - Home Assistant **2024.11** of nieuwer
 - WeHeat-warmtepomp met OpenTherm-aansluiting. Gebouwd en getest met een Flint P40; andere WeHeat-modellen met OpenTherm zouden op dezelfde manier moeten werken, maar zijn niet getest
-- ESP32-C6 (of een ander OpenTherm-compatibel ESP) met DIYLESS / Ihormelnyk OpenTherm shield
+- Een ESP32 met OpenTherm-aansluiting. Er is een kant-en-klare YAML voor een ESP32-C6 met DIYLESS / Ihormelnyk OpenTherm shield en voor het [OpenTherm Master Board - ESP32-S3](https://www.tinytronics.nl/nl/development-boards/microcontroller-boards/met-wi-fi/opentherm-master-board-esp32-s3) van LEOTRO, waar alles al op één bord zit. Een ander ESP32-bord kan ook, zie [stap 3](#stap-3--esphome-flashen)
 - Een weer-entiteit met uurvoorspelling (Met.no, OpenWeatherMap, KNMI; niet Buienradar) — optioneel maar aanbevolen
 - Een dynamische energieprijssensor: Zonneplan, Frank Energie, Tibber, Nordpool, ENTSO-e of een andere met de komende prijzen in een attribuut (zie [prijssensoren](#welke-prijssensoren-werken)) — optioneel
 - HACS geïnstalleerd
@@ -107,11 +107,18 @@ T = clamp(T, T_min, T_max)
 
 ### Stap 3 — ESPHome flashen
 
-Gebruik de [meegeleverde YAML](esphome/weheat-opentherm-bridge.yaml) als basis. Vul bovenin bij `substitutions` je eigen entiteiten in.
+Kies de YAML die bij je hardware hoort:
+
+| Hardware | YAML |
+|---|---|
+| ESP32-C6-DevKitC-1 met een los OpenTherm-shield (DIYLESS / Ihormelnyk) | [weheat-opentherm-bridge.yaml](esphome/weheat-opentherm-bridge.yaml) |
+| OpenTherm Master Board - ESP32-S3 van LEOTRO | [weheat-opentherm-bridge-esp32-s3.yaml](esphome/weheat-opentherm-bridge-esp32-s3.yaml) |
+
+Ze doen hetzelfde; alleen het bord, de pinnen en de led verschillen. Vul bovenin bij `substitutions` je eigen entiteiten in.
 
 > **Let op de entity-ID's.** HA maakt ze aan in de taal die HA had toen je de integratie toevoegde. In het Nederlands is dat `sensor.weheat_opentherm_aanvoersetpoint`, `sensor.weheat_opentherm_actieve_modus` en `climate.weheat_opentherm_verwarmingsdoelwit`; in het Engels `sensor.weheat_opentherm_supply_setpoint`, `sensor.weheat_opentherm_active_mode` en `climate.weheat_opentherm_heating_target`. Controleer ze onder **Instellingen → Entiteiten**.
 
-Belangrijkste regels:
+Belangrijkste regels, met de pinnen van de ESP32-C6:
 
 ```yaml
 opentherm:
@@ -147,7 +154,15 @@ Zet in `secrets.yaml` van ESPHome de namen die de YAML verwacht: `wifi_ssid`, `w
 
 Je hebt ESPHome 2026.9 of nieuwer nodig, want updates via wifi zijn versleuteld met `api_key`. Draait er nog oudere firmware op je bridge, dan weigert ESPHome de eerste update via wifi. De foutmelding zegt wat je dan één keer moet doen.
 
-**Andere hardware?** De YAML is gemaakt voor een ESP32-C6-DevKitC-1. Pas bij een ander bord of een andere adapter aan:
+**OpenTherm Master Board - ESP32-S3**
+
+- Sluit de twee OpenTherm-draden van de warmtepomp aan op de 2-polige connector. Welke draad waar zit, maakt niet uit. De schroefstekker voor die connector (steek 3,81 mm) zit niet bij het bord. De voeding gaat via USB-C.
+- Het bord neemt de plaats in van de thermostaat of van een andere bridge. Sluit er nooit twee tegelijk aan.
+- De eerste keer flash je via USB-C. Ziet de computer het bord niet, houd dan `BOOT` ingedrukt en druk kort op `EN`.
+- Op revisie 1.1 staat "Slave Adapter" gedrukt. Het is hetzelfde bord.
+- De pinnen komen uit het [schema van de maker](https://github.com/Leotro-Engineering/OpenTherm-Master-Board). De YAML compileert met ESPHome 2026.12.2, maar is nog niet op een echt bord getest.
+
+**Andere hardware?** Begin met de YAML voor de ESP32-C6 en pas aan wat bij jouw bord of adapter anders is:
 
 | Regel | Nu | Wanneer aanpassen |
 |---|---|---|
@@ -392,7 +407,7 @@ Controleer het in het attribuut `prijs_correctie` van de aanvoersetpoint-sensor:
 
 ### Wat als ESPHome geen verbinding heeft met HA?
 
-In de [meegeleverde YAML](esphome/weheat-opentherm-bridge.yaml) zit `filter_out: nan` waardoor het laatste geldige setpoint behouden blijft. De bridge herstart ook niet als HA lang wegblijft. De CV-schakelaar reageert alleen op de modus `heat` of `off`; bij `unavailable` (bv. terwijl HA herstart) blijft de laatste stand staan, zodat de warmtepomp niet even uitgaat. Het OpenTherm-protocol heeft zelf ook een fallback (boiler valt terug op interne logica bij signaal-verlies).
+In de [meegeleverde YAML](#stap-3--esphome-flashen) zit `filter_out: nan` waardoor het laatste geldige setpoint behouden blijft. De bridge herstart ook niet als HA lang wegblijft. De CV-schakelaar reageert alleen op de modus `heat` of `off`; bij `unavailable` (bv. terwijl HA herstart) blijft de laatste stand staan, zodat de warmtepomp niet even uitgaat. Het OpenTherm-protocol heeft zelf ook een fallback (boiler valt terug op interne logica bij signaal-verlies).
 
 ### Hoe weet ik of de adaptieve laag werkt?
 
