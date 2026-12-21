@@ -124,10 +124,15 @@ opentherm:
 
 sensor:
   - platform: homeassistant
-    id: stooklijn_setpoint
+    id: setpoint_van_ha
     entity_id: sensor.weheat_opentherm_aanvoersetpoint  # ← van deze integratie
     filters:
       - filter_out: nan  # behoud laatste waarde bij verbroken HA-koppeling
+    on_value:
+      then:
+        - lambda: |-
+            id(laatste_setpoint) = x;                 // bewaren in flash
+            id(stooklijn_setpoint).publish_state(x);  // door naar de warmtepomp
   - platform: homeassistant
     id: kamer_setpoint
     entity_id: climate.weheat_opentherm_verwarmingsdoelwit
@@ -138,7 +143,9 @@ sensor:
 
 `ch_enable` wordt in de YAML door een switch geschakeld die de actieve modus van de integratie volgt.
 
-Zet in `secrets.yaml` van ESPHome de namen die de YAML verwacht: `wifi_ssid`, `wifi_password`, `ap_password`, `api_key` en `ota_password`. Flash daarna de ESP en voeg het apparaat toe in HA via **Instellingen → Apparaten → ESPHome**.
+Zet in `secrets.yaml` van ESPHome de namen die de YAML verwacht: `wifi_ssid`, `wifi_password`, `ap_password` en `api_key`. Met `admin` en `ap_password` log je ook in op de webpagina van de bridge. Flash daarna de ESP en voeg het apparaat toe in HA via **Instellingen → Apparaten → ESPHome**.
+
+Je hebt ESPHome 2026.9 of nieuwer nodig, want updates via wifi zijn versleuteld met `api_key`. Draait er nog oudere firmware op je bridge, dan weigert ESPHome de eerste update via wifi. De foutmelding zegt wat je dan één keer moet doen.
 
 **Andere hardware?** De YAML is gemaakt voor een ESP32-C6-DevKitC-1. Pas bij een ander bord of een andere adapter aan:
 
@@ -385,7 +392,7 @@ Controleer het in het attribuut `prijs_correctie` van de aanvoersetpoint-sensor:
 
 ### Wat als ESPHome geen verbinding heeft met HA?
 
-In de [meegeleverde YAML](esphome/weheat-opentherm-bridge.yaml) zit `filter_out: nan` waardoor het laatste geldige setpoint behouden blijft. De CV-schakelaar reageert alleen op de modus `heat` of `off`; bij `unavailable` (bv. terwijl HA herstart) blijft de laatste stand staan, zodat de warmtepomp niet even uitgaat. Het OpenTherm-protocol heeft zelf ook een fallback (boiler valt terug op interne logica bij signaal-verlies).
+In de [meegeleverde YAML](esphome/weheat-opentherm-bridge.yaml) zit `filter_out: nan` waardoor het laatste geldige setpoint behouden blijft. De bridge herstart ook niet als HA lang wegblijft. De CV-schakelaar reageert alleen op de modus `heat` of `off`; bij `unavailable` (bv. terwijl HA herstart) blijft de laatste stand staan, zodat de warmtepomp niet even uitgaat. Het OpenTherm-protocol heeft zelf ook een fallback (boiler valt terug op interne logica bij signaal-verlies).
 
 ### Hoe weet ik of de adaptieve laag werkt?
 

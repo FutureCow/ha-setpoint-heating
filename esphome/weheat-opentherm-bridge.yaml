@@ -61,15 +61,26 @@ logger:
     # opentherm: ERROR
 
 api:
+  # Niet herstarten als HA lang wegblijft (standaard na 15 minuten): de bridge
+  # draait dan gewoon door op het laatste setpoint.
+  reboot_timeout: 0s
   encryption:
     key: !secret api_key
 
+# Updates via wifi zijn versleuteld met api_key (ESPHome 2026.9 of nieuwer).
 ota:
   - platform: esphome
-    password: !secret ota_password
+    encryption:
 
+# Webpagina van de bridge: inloggen met admin en het wachtwoord ap_password.
+# Firmware uploaden staat hier uit, want dat gaat buiten de sleutel van ota om.
 web_server:
   port: 80
+  ota: false
+  auth:
+    type: digest
+    username: admin
+    password: !secret ap_password
 
 # ─── OpenTherm Hub ───────────────────────────────────────────────────────────
 #
